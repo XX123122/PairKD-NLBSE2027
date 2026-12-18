@@ -1,0 +1,92 @@
+{
+  "gpu": {
+    "name": "Tesla T4",
+    "uuid": "GPU-da526e89-20c6-bdaa-68c5-d42687f90299",
+    "driver": "580.82.07",
+    "memory_total": "15360 MiB",
+    "compute_capability": [
+      7,
+      5
+    ]
+  },
+  "software": {
+    "python": "3.13.18",
+    "torch": "2.14.1+cu130",
+    "cuda": "13.0",
+    "transformers": "5.24.1",
+    "tokenizers": "0.23.3",
+    "numpy": "2.4.6",
+    "pandas": "2.2.3"
+  },
+  "n_rounds": 6,
+  "candidates": {
+    "PKP2-seed13": {
+      "n": 6,
+      "weakness_f1_frozen": 0.8923106814980327,
+      "mat_f1_frozen": 0.9245283018867925,
+      "mean_f1_frozen": 0.9084194916924127,
+      "mean_f1_fixed05": 0.8929644367728249,
+      "runtime_sec_mean": 36.920740181916734,
+      "runtime_sec_sd": 1.819555734467652,
+      "gflops_mean": 444468.62843852845,
+      "gflops_sd": 6.376329780383572e-11,
+      "score_frozen_mean": 0.9080363050831624,
+      "score_frozen_sd": 0.0003639111468935127,
+      "score_fixed05_mean": 0.8987632721314096,
+      "score_fixed05_sd": 0.0003639111468935128,
+      "all_probs_identical": true
+    },
+    "N3F1536-seed13": {
+      "n": 6,
+      "weakness_f1_frozen": 0.9031905919714186,
+      "mat_f1_frozen": 0.9179646936656283,
+      "mean_f1_frozen": 0.9105776428185235,
+      "mean_f1_fixed05": 0.9021466374824139,
+      "runtime_sec_mean": 44.08829884141668,
+      "runtime_sec_sd": 0.11494282238367079,
+      "gflops_mean": 444492.73651148827,
+      "gflops_sd": 0.0,
+      "score_frozen_mean": 0.9078960768220649,
+      "score_frozen_sd": 2.2988564476712623e-05,
+      "score_fixed05_mean": 0.9028374736203992,
+      "score_fixed05_sd": 2.2988564476712623e-05,
+      "all_probs_identical": true
+    },
+    "N3F1536-seed2027": {
+      "n": 6,
+      "weakness_f1_frozen": 0.9015359576848744,
+      "mat_f1_frozen": 0.9179646936656283,
+      "mean_f1_frozen": 0.9097503256752513,
+      "mean_f1_fixed05": 0.8996580629225972,
+      "runtime_sec_mean": 44.145853366916704,
+      "runtime_sec_sd": 0.05775961788462151,
+      "gflops_mean": 444492.73651148827,
+      "gflops_sd": 0.0,
+      "score_frozen_mean": 0.9073881756310017,
+      "score_frozen_sd": 1.1551923576934405e-05,
+      "score_fixed05_mean": 0.9013328179794091,
+      "score_fixed05_sd": 1.1551923576934403e-05,
+      "all_probs_identical": true
+    }
+  },
+  "paired_deltas": {
+    "PKP2_minus_N3F1536-seed13": {
+      "delta_sec_mean": -7.167558659499946,
+      "delta_sec_sd": 1.7095847689781019,
+      "delta_score_frozen_mean": 0.0001402282610975155,
+      "delta_score_frozen_sd": 0.0003419169537956269,
+      "pkp2_wins_frozen": 4,
+      "delta_score_fixed05_mean": -0.004074201488989386,
+      "delta_score_fixed05_sd": 0.00034191695379562695
+    },
+    "PKP2_minus_N3F1536-seed2027": {
+      "delta_sec_mean": -7.2251131849999695,
+      "delta_sec_sd": 1.7786440687113463,
+      "delta_score_frozen_mean": 0.0006481294521607691,
+      "delta_score_frozen_sd": 0.0003557288137422536,
+      "pkp2_wins_frozen": 6,
+      "delta_score_fixed05_mean": -0.0025695458479993807,
+      "delta_score_fixed05_sd": 0.0003557288137422536
+    }
+  }
+}

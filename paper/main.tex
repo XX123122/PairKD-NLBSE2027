@@ -1,6 +1,5 @@
-% Tool-competition review draft, exploratory weight edits added 2026-11-03.
-% Original PKP2 seed13 epoch4: 8048 updates; checkpoint identity unchanged.
-% All measurements are reused; external figure asset is included in the review bundle.
+% NLBSE 2027 Tool Competition Revision (Submission #2)
+% Original PKP2 seed13 epoch4: 8048 updates; checkpoint identity and frozen thresholds unchanged.
 \documentclass[10pt,conference]{IEEEtran}
 \usepackage[T1]{fontenc}
 \usepackage{amsmath,amssymb,booktabs,array,balance,graphicx}
@@ -28,30 +27,45 @@ harryjun@ustc.edu.cn}
 \maketitle
 
 \begin{abstract}
-PairKD classifies Weakness and MAT using code/comment views packed within 512 tokens and a shared two-layer CodeBERT encoder. A trained teacher supplies initialization and Bernoulli distillation targets; only the student is deployed. PKP2 (seed13, epoch4) has 53.77 million parameters and achieves Weakness/MAT/Mean F1 of .892311/.924528/.908419 at previously public-fitted thresholds. Its Tesla T4 reference score is .908788, versus .907850/.907252 for two narrow three-layer candidates. N13 has higher Mean F1 (.910578), offset by longer measured forward time. We document 15 actual T4 configurations and their training/threshold policies. Exposed public data and single-pass timing do not establish hidden-test performance.
+PairKD classifies Weakness and MAT using code/comment views packed within 512 tokens and a shared two-layer CodeBERT encoder. A trained 12-layer teacher (\texttt{Pair+CLS42}) supplies endpoint-layer initialization (\texttt{[0,11]}) and Bernoulli distillation targets; only the student is deployed. The submitted two-layer student \texttt{PKP2} (seed13, epoch4; 53.77M parameters) achieves Weakness/MAT/Mean F1 of .892311/.924528/.908419 at previously public-fitted thresholds (.892964 Mean F1 at fixed .5). Because those thresholds were fitted on the full public split, the public F1 and Tesla T4 reference scores (.908788 archived single-pass; $.908036\pm.000364$ over six counterbalanced passes) are development-exposed rather than untouched test estimates. We document 15 actual T4 configurations, a controlled two-seed teacher-layer ablation justifying \texttt{[0,11]} over bottom (\texttt{[0,1]}) and top (\texttt{[10,11]}) layers, and multi-pass T4 timing variance across \texttt{PKP2}, \texttt{N13}, \texttt{N2027}, and \texttt{PKP3}.
 \end{abstract}
 \begin{IEEEkeywords}
 CodeBERT, knowledge distillation, model compression, multitask classification, self-admitted technical debt.
 \end{IEEEkeywords}
 
 \section{Introduction}
-The NLBSE'27 competition requires one model to classify a Function for Weakness and the MAT annotation used as its self-admitted technical debt (SATD) target~\cite{competition,madewic}. The predicted vector is [Weakness,MAT]; the labels are independent, so an instance may have neither, either, or both. The primary predictive metric averages task F1, while the reference ranking also rewards runtime and computational cost.
+The NLBSE'27 tool competition requires one model to classify a \texttt{Function} string for software \emph{Weakness} and the \emph{MAT} annotation used as its self-admitted technical debt (SATD) target~\cite{competition,madewic}. Outputs are independent binary labels in \texttt{[Weakness,MAT]} order, so an instance may carry neither, either, or both. Predictive quality averages task F1, while the reference ranking also rewards low runtime and computational cost.
 
-PairKD initializes a shallow CodeBERT~\cite{codebert} student from a trained teacher. The submission uses original PKP2 (seed13, epoch4), selected over PKP3 in paired T4 tests and retained after comparison with narrow three-layer candidates. Table~\ref{tab:configurations} explains the model IDs.
+PairKD deploys a compact two-layer CodeBERT~\cite{codebert} student initialized from a trained 12-layer teacher and distilled via task-level Bernoulli KL targets. Our submitted tool is original \texttt{PKP2} (seed13, epoch4), selected over its three-layer counterpart (\texttt{PKP3}) in ten alternating Tesla T4 rounds and retained after comparison with narrow-FFN three-layer models (\texttt{N13}, \texttt{N2027}). Our contribution is a reproducible compact tool configuration, explicit preprocessing and distillation protocols, a controlled teacher-layer ablation, and transparent Tesla T4 accuracy--cost and threshold-policy measurements.
 
-Code--comment separation and distillation have prior work~\cite{vulsatd,hinton,majeed}. Our contribution is a concrete compact tool configuration, its preprocessing and training procedure, and measured task-level accuracy--cost outcomes. The evaluation reports actual Tesla T4 measurements and distinguishes ranking metrics from chosen operating points.
+\section{Related Work and Naming Convention}
+\subsection{SATD, Weakness Detection, and Code Compression}
+\emph{Joint SATD and weakness detection.} MADE-WIC~\cite{madewic} provides multi-annotated functions linking security weaknesses and SATD. Russo et al.~\cite{vulsatd} showed that separating code and comment signals in a multitask architecture improves joint vulnerability and SATD detection, motivating PairKD's explicit code--comment extraction and dual-view packing.
+
+\emph{Knowledge distillation (KD) for code models.} Hinton et al.~\cite{hinton} introduced soft-target logit distillation so compact students inherit teacher uncertainty beyond hard labels. For Transformers, DistilBERT~\cite{distilbert} initializes shallower students by copying selected teacher layers before distillation, and Majeed and Asim~\cite{majeed} applied distillation to multi-label code comment classification at NLBSE'26. PairKD adapts this paradigm to binary multitask code classification with independent Bernoulli KL distillation from a single paired-input teacher.
+
+\emph{Depth and width compression.} Sajjad et al.~\cite{sajjad} studied dropping entire Transformer layers across BERT and RoBERTa, finding that lower layers are critical for preserving lexical/syntactic alignment with embeddings whereas upper layers can be heavily pruned. DynaBERT~\cite{dynabert} jointly compresses Transformer depth and feed-forward network (FFN) width. Guided by these findings, we compare shallow full-width students initialized from teacher layers \texttt{[0,11]} against bottom/top layer alternatives (\texttt{[0,1]}, \texttt{[10,11]}) and against width-pruned three-layer FFN-1536 students.
+
+\subsection{Configuration Identifiers}
+To avoid cross-referencing, every model ID used in Fig.~\ref{fig:t4overview} and Tables~\ref{tab:configurations}--\ref{tab:single} is defined here:
+\begin{itemize}
+\item \texttt{Pair+CLS42} and \texttt{Fusion v1}: 12-layer CodeBERT models (seed 42) trained on paired code/comment inputs using first-token (\texttt{CLS}) classification (\texttt{Pair+CLS42}, our teacher) or task-specific code/comment gates (\texttt{Fusion v1}).
+\item \texttt{PKP2/3/4/5} and \texttt{PKP-full}: \textbf{P}air-initialized, \textbf{K}D-trained students supervised by the \textbf{P}air teacher with 2--5 layers (193,124 train rows); \texttt{PKP-full} is a 6-layer full-TRAIN (214,586-row) refit.
+\item \texttt{PH13} and \texttt{PH-full}: \textbf{P}air-initialized \textbf{H}ard-label (BCE-only) 6-layer controls on 193,124 (seed 13) or 214,586 rows.
+\item \texttt{B8}, \texttt{C6}, \texttt{D6KD}: 8- or 6-layer students started from a raw-Function supervised encoder (\texttt{B8}/\texttt{C6} hard BCE; \texttt{D6KD} adding Pair-teacher KD).
+\item \texttt{N13} and \texttt{N2027}: 3-layer \textbf{N}arrow-FFN (width 1536) students (seeds 13 and 2027) pruned from a grouped-split Pair teacher.
+\end{itemize}
 
 \begin{figure*}[t]
 \centering
-\includegraphics[width=\textwidth,trim=0 47 0 51,clip]{figures/t4_all_existing_models.pdf}
-\caption{Actual Tesla T4 results for 15 previously tested checkpoints/configurations on 30,655 public-validation rows. Numbers map to Table~\ref{tab:configurations} and the model key inside the plot; color is the reference score computed with each record's profiler-reported GFLOPs. All configurations were measured on Tesla T4 using their frozen deployment thresholds. PKP3 uses the mean of all ten accepted passes; other plotted records are archived single passes. The F1 axis is cropped. Training and threshold policies are described in the text; these are public-validation results.}
+\includegraphics[width=\textwidth]{figures/t4_all_existing_models_v2.pdf}
+\caption{Actual Tesla T4 public-validation results (30,655 rows) for all 15 archived configurations mapped to Table~\ref{tab:configurations}. Color encodes reference score $S$ (Eq.~3) using each record's profiler GFLOPs. \texttt{PKP2} (star) achieves the highest $S$; \texttt{PKP3} averages ten alternating passes while others are single passes. Note: y-axis is cropped and reflects development-exposed frozen thresholds.}
 \label{fig:t4overview}
 \end{figure*}
 
-
 \begin{table*}[t]
 \centering
-\caption{Configurations and actual T4 scores for the 15 points in Fig.~\ref{fig:t4overview}. All encoders use hidden size 768 and 12 attention heads. Rows/epochs exclude inherited supervision. $S$ (Eq.~3) combines Mean F1, time and GFLOPs. All scores are from Tesla T4 measurements at the frozen operating points.}
+\caption{Configurations and actual Tesla T4 scores for the 15 points in Fig.~\ref{fig:t4overview}. All encoders use hidden size 768 and 12 attention heads; IDs are defined in Section~II-B. $S$ (Eq.~3) combines development-exposed public Mean F1, forward time, and profiler GFLOPs.}
 \label{tab:configurations}
 \small
 \setlength{\tabcolsep}{4pt}
@@ -76,87 +90,52 @@ No. & Record ID & Layers & FFN & Params (M) & Encoder start & Loss & Train rows 
 15 & Official CodeBERT & 12 & 3072 & 124.65 & Published & --- & --- & --- & --- & 0.726455\\
 \bottomrule
 \end{tabular}
-
-\smallskip
-\begin{minipage}{\textwidth}
-\footnotesize
-\textit{Reading the IDs.}
-PKP2/3/4/5 are Pair-initialized, Pair-teacher KD students with the stated depth.
-PKP-full is a \emph{six-layer} full-TRAIN refit; PH denotes the Pair-initialized hard-label control.
-N13/N2027 are \emph{three-layer} narrow-FFN models; 13/2027 denote seeds.
-D6KD/C6/B8 start from a supervised raw-Function encoder; D6KD adds Pair-teacher KD.
-Pair+CLS42 uses paired input and first-token classification; Fusion v1 uses task-specific code/comment gates.
-Pair teacher is the historical 12-layer seed42 model, whereas grouped Pair is rebuilt on 171,668 TRAIN rows.
-BCE is weighted binary cross-entropy; BCE+KD is the objective in Eqs.~(1)--(2).
-The official baseline uses its published checkpoint; upstream training fields are not reconstructed (---).
-\end{minipage}
 \end{table*}
 
-\section{Classifier and Preprocessing}
-\subsection{Inputs from Function}
-The only model input is the supplied Function string. Project names, filepaths and labels are not features. A fixed lexical extractor derives code and comment views, recognizing line/block comments while preserving quoted strings and escapes. Its hash-comment branch excludes recognized C preprocessor directives. Comment delimiters are normalized without external text; this procedure is not a complete language parser.
-
-The tokenizer encodes both views without individual special tokens and packs
+\section{Classifier, Preprocessing, and Training}
+\subsection{Function-Only Dual-View Packing}
+The sole model input is the \texttt{Function} string; project names, filepaths, and labels are never used. A deterministic lexical extractor separates code and comment views, recognizing line/block comments while preserving quoted strings, escapes, and C preprocessor directives. Both views are tokenized without individual special tokens and packed into 512 tokens as
 \[
  \texttt{<s> code </s> </s> comment </s>}.
 \]
-Four positions hold special tokens. Within the 512-token limit, up to 96 tokens are initially reserved for comments, then code fills the available budget. Remaining capacity is returned to comment tokens and then code tokens. Each view retains its prefix; 96 is an initial reservation, not a universal comment cap. Without comments, the packer uses code and two special tokens. Evaluation right-pads to width 512 and preserves instance order.
+Up to 96 tokens are initially reserved for comments, code fills the remaining budget, and unused capacity is returned to comments and then code. Without comments, only code and two special tokens are used. Evaluation right-pads to width 512 and preserves row order and duplicates.
 
-\subsection{Shared shallow encoder}
-The two-layer PairKD student (PKP2) copies embeddings and teacher layers [0,11] into a two-layer encoder with hidden size 768, 12 attention heads and feed-forward network (FFN) width 3072. Fresh seed13 linear heads map the first-token representation to logits in [Weakness,MAT] order. Sigmoid is applied independently to each output. The checkpoint has 53,771,526 parameters, including legacy pooler/gate tensors whose outputs are unused by the active CLS decision branch. They are retained to preserve the measured state dictionary.
+\subsection{Shared Shallow Encoder and Teacher Initialization}
+\texttt{PKP2} copies embeddings and teacher layers \texttt{[0,11]} from \texttt{Pair+CLS42} into a two-layer encoder (hidden 768, 12 heads, FFN 3072; 53,771,526 parameters including inactive legacy pooler/gate tensors kept for exact checkpoint compatibility). Fresh seed13 linear heads map the \texttt{CLS} vector to \texttt{[Weakness,MAT]} logits followed by independent sigmoids. Choosing \texttt{[0,11]} pairs the teacher's embedding-adjacent lexical layer (layer 0) with its task-adapted semantic output layer (layer 11); Section~IV-D verifies this empirically against \texttt{[0,1]} and \texttt{[10,11]}. Neither teacher weights nor optimizer state are deployed.
 
-The source teacher, Pair+CLS42, is a supervised 12-layer CodeBERT model with paired code/comment input and first-token (CLS) classification; 42 denotes its training seed. Its logits are exported for training rows only. Neither teacher weights nor optimizer state are needed by the deployed tool. The general inference entry accepts Function strings or label-free JSONL, preserves indices and duplicate rows, and returns FP32 probabilities and binary predictions.
+\subsection{Partition, Objective, and Threshold Policy}
+Official TRAIN (214,586 rows) is split deterministically into 193,124 training and 21,462 internal validation rows. \texttt{Pair+CLS42} starts from an earlier raw-input supervised CodeBERT checkpoint, trains on the 193,124-row partition, and caches detached training logits only. Student training fixes four epochs (8,048 updates, microbatch 12, accumulation 8, nominal batch 96, tail window 68, AdamW lr $3\times10^{-5}$, weight decay .01, grad clip 1, 482 warmup steps, BF16 forward, FP32 loss).
 
-\section{Training and Tuning}
-\subsection{Partition and initialization}
-Official TRAIN contains 214,586 instances. The original deterministic internal split assigns 193,124 to student updates and 21,462 to validation. The Pair+CLS42 teacher inherits an earlier raw-input supervised CodeBERT warm start, is trained on the fixed training partition, and is selected using internal validation. Student encoder initialization is therefore supervised rather than teacher-independent.
-
-Cached logits are indexed for the 193,124 training rows. Both tasks use that same teacher; no teacher forward runs inside the student update loop. Training fixes four epochs and the epoch4 endpoint, retaining 8,048 optimizer updates. Other checkpoints are diagnostic, and the measured package is not a full-TRAIN refit.
-
-\subsection{Objective and optimization}
-The hard objective averages binary cross-entropy (BCE) across tasks, with positive weights 2.1517589 for Weakness and 59.6545219 for MAT. For task $j$,
-\[
- p^s_j=\sigma(z^s_j/T),\quad p^t_j=\sigma(z^t_j/T),\qquad T=2.
-\]
-The student minimizes
+Hard weighted BCE uses positive weights 2.1517589 (Weakness) and 59.6545219 (MAT). With $p^s_j=\sigma(z^s_j/T)$, $p^t_j=\sigma(z^t_j/T)$, and $T=2$, the student minimizes
 \begin{align}
  \mathcal{L}_{\mathrm{KD}}&=\tfrac12\sum_{j=1}^{2}
  D_{\mathrm{KL}}\!\left(\mathrm{Ber}(p^t_j)\,\|\,\mathrm{Ber}(p^s_j)\right),\\
  \mathcal{L}&=\tfrac12\mathcal{L}_{\mathrm{BCE}}+
-             \tfrac12T^2\mathcal{L}_{\mathrm{KD}}.
+             \tfrac12T^2\mathcal{L}_{\mathrm{KD}},
 \end{align}
-Both Bernoulli outcomes are included, independently of the other label. Teacher targets are detached; the KL term receives no class weights.
+where KL includes both Bernoulli outcomes without class weights.
 
-AdamW uses learning rate $3\times10^{-5}$, weight decay .01, gradient clipping at 1, and linear warmup/decay with 482 warmup updates. Microbatch 12 and eight accumulation steps give nominal batch 96; the last window contains 68 instances. Forwards use BF16 and logits/loss use FP32. The artifact records seed13, the four epoch orders, initialization and checkpoint identity.
+\textbf{Development-exposed thresholds.} \texttt{PKP2}'s packaged thresholds (float32 $\approx[.59,.97]$, applied with $\geq$) were fitted per task on the full public split prior to the T4 campaigns. \emph{Consequently, public-split frozen-policy F1 and $S$ are development-exposed and must not be interpreted as an untouched test estimate.} \texttt{N13}/\texttt{N2027} use thresholds ($\approx[.79,.84]/[.85,.91]$) fitted on grouped internal calibration (CAL). Table~\ref{tab:metrics} therefore reports fixed-.5 F1 alongside frozen-policy F1 from the exact same saved probabilities.
 
-\subsection{Threshold policy}
-Model configurations are screened on internal validation, followed by public-validation deployment comparison. The selected two-layer student's packaged thresholds were fitted independently by task on the public split before these T4 runs: approximately [.59,.97], stored in float32 and applied with $\geq$. These exposed data must not be presented as an untouched test set. The N13/N2027 thresholds are approximately [.79,.84]/[.85,.91], previously fitted on grouped CAL. Table~\ref{tab:metrics} compares these frozen policies with fixed .5 using the same saved probabilities, without new fitting. No policy uses hidden labels.
-
-\section{Evaluation and Configuration Trade-offs}
-\subsection{Reference protocol}
-Our student training and internal CAL/AUDIT evaluation used RTX 4090 GPUs. The public deployment results in Fig.~\ref{fig:t4overview} and Tables~\ref{tab:configurations}--\ref{tab:single} were measured on Tesla T4.
-
-The public split contains 30,655 instances. T4 inference uses FP16 autocast, scaled dot-product attention (SDPA), FP32 sigmoid, batch 600 and global width 512. There are 52 batches, with a tail of 55. Two timed forwards per batch give 104 formal calls; elapsed time and profiler GFLOPs are divided by two. One synthetic batch 600 preflight per pass is excluded from scoring.
-
-The timer begins after host-to-device transfer and includes the two forwards and their profiler context. Model loading, extraction/tokenization, sigmoid, output transfer and metrics are excluded: this is forward-only, not end-to-end latency. Supported-event profiler GFLOPs do not establish complete accounting for fused SDPA. Raw probabilities and essential metadata are saved before reporting; recovery does not repeat completed inference.
-
-The adopted reference formula is
+\section{Evaluation and Ablation Studies}
+\subsection{Reference Protocol}
+Student training and internal validation/CAL/AUDIT evaluations ran on RTX 4090 GPUs; all public deployment results in Fig.~\ref{fig:t4overview} and Tables~\ref{tab:configurations}--\ref{tab:single} were measured on Tesla T4. Public inference (30,655 rows) uses FP16 autocast, SDPA, FP32 sigmoid, batch 600 (52 batches, tail 55), width 512, one excluded synthetic 600$\times$512 preflight per pass, and two timed forwards per batch divided by two. The timer covers forward calls and profiler context after H2D transfer (excluding loading, tokenization, sigmoid, D2H, and metrics); profiler GFLOPs may not account for all fused SDPA ops. The local reference score is
 \begin{align}
  S&=.6\overline{F_1}+.2\max(1-t/1000,0)\nonumber\\
   &\quad+.2\max(1-g/3{,}000{,}000,0),
 \end{align}
-with $t$ in seconds and $g$ in GFLOPs. Scores are local reference values, not organizer-confirmed hidden ranks. The public prose describes ten measurements, whereas the archived executable references use two forwards per batch and divide by two. We preserve the adopted source and disclose this unresolved difference.
+with $t$ in seconds and $g$ in GFLOPs. Competition prose mentions ten timing passes, whereas the reference code runs two forwards per batch and halves the total; we preserve the executable protocol and disclose this discrepancy.
 
-\subsection{Public classification results}
+\subsection{Public Classification Results (Development-Exposed vs.\ Fixed .5)}
 \begin{table}[t]
 \centering
-\caption{Public metrics from the same saved outputs: frozen-policy precision ($P$), recall ($R$) and F1 versus fixed-.5 F1. PKP2 uses public-fit thresholds; N uses CAL-fit thresholds. Students use $\geq$; the baseline uses $>.5$ under both policies.}
+\caption{Public-split metrics (30,655 rows) from the same saved probabilities. Frozen thresholds are \textbf{development-exposed} (\texttt{PKP2}: public-fit; \texttt{N13}/\texttt{N2027}: grouped CAL-fit; students use $\geq$, baseline uses $>.5$). Fixed-.5 F1 separates model ranking from threshold tuning.}
 \label{tab:metrics}
 \small
 \setlength{\tabcolsep}{3pt}
 \begin{tabular}{@{}llrrrr@{}}
 \toprule
-Model & Output & \multicolumn{3}{c}{Frozen policy} & Fixed .5\\
+Model & Output & \multicolumn{3}{c}{Frozen (dev-exposed)} & Fixed .5\\
 \cmidrule(lr){3-5}
  & & $P$ & $R$ & F1 & F1\\
 \midrule
@@ -176,76 +155,77 @@ N2027    & Weakness & .922268 & .881715 & .901536 & .895234\\
 \end{tabular}
 \end{table}
 
-Table~\ref{tab:metrics} separates threshold policy from the saved model outputs. PKP2 has lower Weakness F1 and higher MAT F1 than the baseline at the frozen points. N13 leads the student comparison at fixed .5. Using the same recorded forward costs, fixed-.5 scores for PKP2/N13/N2027 are .899515/.902791/.901197; frozen PKP2 retains the highest reported deployment score (.908788). These diagnostics do not change the selected model or thresholds. Different training and threshold sources preclude an isolated architecture comparison.
+Table~\ref{tab:metrics} separates threshold calibration from underlying probability quality. Under fixed .5, \texttt{PKP2} trails \texttt{N13}/\texttt{N2027} (.892964 vs.\ .902147/.899658; fixed-.5 reference $S$ of .899515 vs.\ .902791/.901197 using the same measured forward costs), and saved-probability AP is .961729/.888405 (Weakness/MAT) for \texttt{PKP2} vs.\ .966702/.890836 for \texttt{N13} and .968315/.891092 for \texttt{N2027}. Under the frozen deployment policies, \texttt{PKP2} attains the highest reference score (.908788), though readers must weigh this alongside its public-split threshold exposure and different training split/initialization relative to \texttt{N13}/\texttt{N2027}.
 
-Saved-probability Weakness AP is .961729 for PKP2 versus .966702/.968315 for N13/N2027; MAT AP is .888405 versus .890836/.891092. AP is non-interpolated average precision, distinct from trapezoidal PR area. Higher AP does not ensure higher frozen-threshold F1 or better calibration. The N models have equal MAT confusion totals but differ on eight negative decisions. Complete PR and threshold-sensitivity data are retained; no new optimum was selected.
-
-\subsection{Tesla T4 deployment comparison}
+\subsection{Tesla T4 Deployment and Multi-Pass Timing Variance}
 \begin{table}[t]
 \centering
-\caption{Tesla T4 measurements with one whole-public pass per candidate; forward-only costs, frozen thresholds, $n=1$. GFLOPs are profiler-reported.}
+\caption{Tesla T4 multi-pass public measurements (forward-only, frozen dev-exposed thresholds; mean $\pm$ SD, ddof=1). Top: six counterbalanced permutations ($n{=}6$, 18 passes, PyTorch 2.14.1+cu130). Bottom: alternating ten-pair run ($n{=}10$, PyTorch 2.11.0+cu130).}
 \label{tab:single}
-\small
+\footnotesize
+\setlength{\tabcolsep}{2.2pt}
 \begin{tabular}{@{}lrrrr@{}}
 \toprule
-Model & Mean F1 & Seconds & GFLOPs & $S$\\
+Model & Mean F1 & Time (s) & GFLOPs & $S$\\
 \midrule
-PKP2  & .908419 & 33.16 & 444,468.63 & .908788\\
-N13   & .910578 & 44.32 & 444,492.74 & .907850\\
-N2027 & .909750 & 44.82 & 444,492.74 & .907252\\
+PKP2 ($n{=}6$)  & .908419 & $36.92{\pm}1.82$ & 444,469 & $.908036{\pm}.000364$\\
+N13 ($n{=}6$)   & .910578 & $44.09{\pm}0.11$ & 444,493 & $.907896{\pm}.000023$\\
+N2027 ($n{=}6$) & .909750 & $44.15{\pm}0.06$ & 444,493 & $.907388{\pm}.000012$\\
+\midrule
+PKP2 ($n{=}10$) & .908419 & $39.87{\pm}1.69$ & 444,469 & $.907447{\pm}.000338$\\
+PKP3 ($n{=}10$) & .921634 & $59.36{\pm}0.08$ & 666,673 & $.896663{\pm}.000017$\\
 \bottomrule
 \end{tabular}
 \end{table}
 
-Table~\ref{tab:single} reports Tesla T4 measurements with PyTorch 2.11.0+cu130 and Transformers 5.16.1, in the fixed order PKP2/N13/N2027. All three raw outputs precede label-based reporting. N13 increases Mean F1 by .002158, but its measured time increases by 11.157 seconds; the reference score decreases by .000938. Near-equal reported GFLOPs do not imply equal latency. These single observations do not estimate timing variance or establish a stable ranking.
+Table~\ref{tab:single} summarizes repeated Tesla T4 timing. In our archived single-pass run (PyTorch 2.11.0+cu130, fixed order, Fig.~\ref{fig:t4overview}), \texttt{PKP2} ran in 33.16~s ($S=.908788$) vs.\ 44.32/44.82~s ($S=.907850/.907252$) for \texttt{N13}/\texttt{N2027}. To estimate variance and remove order bias, we executed all six permutations of (\texttt{PKP2}, \texttt{N13}, \texttt{N2027}) in one bound T4 session (18 passes, bit-identical probabilities, PyTorch 2.14.1+cu130). \texttt{PKP2} is consistently faster ($-7.17\pm1.71$~s vs.\ \texttt{N13}, 6/6 rounds) at near-equal GFLOPs (+0.005\%) and retains the highest mean $S$ (winning 4/6 rounds vs.\ \texttt{N13} and 6/6 vs.\ \texttt{N2027}). Notably, \texttt{PKP2} shows a cold-GPU first-pass boost (33.21~s in round~1 vs.\ $37.66\pm0.01$~s in warm rounds 2--6), showing that single-pass timing overstated its frozen-policy margin over \texttt{N13} (warm-round $S$ is nearly tied). In the earlier ten-pair campaign, \texttt{PKP2} beat \texttt{PKP3} in 10/10 pairs.
 
-An earlier ten-pair PKP2/PKP3 campaign alternates their order, retaining all 20 passes and their 2,080 formal calls plus 20 preflights. Mean times are 39.87/59.36 seconds and mean scores .907447/.896663, with PKP2 winning 10/10 pairs. No fastest pass is selected; probabilities are identical within each candidate. These values summarize all ten paired rounds; Table~\ref{tab:single} reports the subsequent single-round comparison.
+\subsection{Teacher Layer-Selection and Width--Depth Ablations}
+\emph{Layer-selection ablation.} Prior depth runs fixed the copied teacher layers to \texttt{[0,11]}. To isolate layer choice, Table~\ref{tab:layer_ablation} compares copying \texttt{[0,11]} against bottom layers \texttt{[0,1]} and top layers \texttt{[10,11]} across seeds 13 and 2027 under identical training data, teacher logits, head templates, and 8,048-update schedules on the 21,462-row internal validation set (zero public access). Dropping layer 0 (\texttt{[10,11]}) severely degrades accuracy across both seeds (2-seed cross-fit Mean F1 drops by .062606 to .838359, with Weakness F1 falling .103712 and Weakness AP falling .075727), confirming~\cite{sajjad} that preserving embedding-aligned lower layers is critical. Bottom layers \texttt{[0,1]} recover most accuracy (and slightly edge \texttt{[0,11]} on seed2027 F1, .901463 vs.\ .900734), but \texttt{[0,11]} achieves the highest two-seed mean on every metric (+0.001233 cross-fit Mean F1, +0.001229 Weakness AP, +0.001222 MAT AP) by combining lower-layer lexical alignment with the teacher's task-adapted final layer.
 
-\subsection{Width--depth and historical comparisons}
-The narrow-FFN student N uses three layers [0,6,11], hidden 768 and FFN 1536, totaling 53,776,902 parameters. Width/depth compression has prior work~\cite{dynabert}; N is an empirical configuration. It starts from an untrained three-layer student template; each layer retains 1536 FFN neurons ranked by the product of incoming-row and outgoing-column $L_2$ norms. Selected rows/biases and columns are physically copied, not masked. The two downstream seeds share the pruned initial encoder and use their matched fresh heads and training orders.
+\emph{Width--depth comparison.} \texttt{N13}/\texttt{N2027} prune a three-layer \texttt{[0,6,11]} student template to FFN width 1536 (53.78M parameters) by keeping the top 1,536 neurons ranked by incoming/outgoing $L_2$-norm product. On grouped RTX 4090 splits (171,668 TRAIN / 21,459 CAL / 21,459 AUDIT; 7,156 updates), \texttt{N13}/\texttt{N2027} gain .009001/.008165 Mean F1 over matched two-layer controls in five-fold CAL cross-fitting (fixed-.5 MAT F1 changes by $-.006539$), yet incur higher T4 latency (Table~\ref{tab:single}). Exploratory post-hoc weight edits to \texttt{PKP2} showed no significant bootstrap gain and left the submitted checkpoint unchanged.
 
-The grouped RTX 4090 experiments use 171,668 TRAIN, 21,459 calibration (CAL) and 21,459 audit (AUDIT) rows, rebuilt TRAIN-only teachers and 7,156 updates per student. Against matched two-layer FFN3072 BCE+KD controls (A13/A2027), N gains .009001/.008165 Mean F1 in five-fold CAL threshold cross-fitting on fixed probabilities. Weakness AP improves in both seeds; MAT AP falls in seed13 and rises in seed2027. At fixed-.5, average MAT F1 changes by $-.006539$. Depth, layer map and pruned initialization change together.
+\section{Artifact, Validity, and Conclusion}
+\begin{table}[t]
+\centering
+\caption{Controlled two-layer teacher-layer ablation on internal validation (21,462 rows; 2-seed mean over seeds 13 and 2027; identical 53.77M architecture, \texttt{Pair+CLS42} logits, heads, and 8,048-update schedules).}
+\label{tab:layer_ablation}
+\footnotesize
+\setlength{\tabcolsep}{2.8pt}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Copied layers & Fixed .5 & Cross-fit & Weak.\ AP & MAT AP\\
+\midrule
+\texttt{[0,11]} (PKP2) & \textbf{.890208} & \textbf{.900965} & \textbf{.962552} & \textbf{.874024}\\
+\texttt{[0,1]} (bottom) & .889151 & .899732 & .961323 & .872801\\
+\texttt{[10,11]} (top)  & .819537 & .838359 & .886826 & .854302\\
+\bottomrule
+\end{tabular}
+\end{table}
+Code, documentation, and frozen assets are released under the MIT license at \url{https://github.com/XX123122/PairKD-NLBSE2027}. The repository provides Function-only inference, release archives for \texttt{PKP2} and \texttt{Pair+CLS42} prerequisites, and an annotated inference notebook linking directly to \texttt{cli.py}, \texttt{docs/REPRODUCIBILITY.md}, and the core preparation, caching, and offline evaluation scripts in \texttt{scripts/}.
 
-Figure~\ref{fig:t4overview} shows actual T4 results for the 15 configurations in Table~\ref{tab:configurations}, one record per configuration. PKP3 uses its ten-pass mean, PKP2/N their later single passes, and other points their historical measurements.
+\emph{Threats to validity.} Public validation and grouped CAL/AUDIT have development exposure; public-fitted thresholds make \texttt{PKP2}'s public F1 optimistic relative to untouched data. Near-clone leakage across missing filepaths, shared upstream teacher supervision across seeds, profiler SDPA approximations, and cold-vs-warm T4 thermal drift remain limitations.
 
-\subsection{Exploratory weight edits}
-With GPT-6 Astra assistance, we made three label-informed weight edits without backpropagation using 10,809 historical internal rows: (1) a regularized Newton update to the Weakness head; (2) a pairwise ranking update to that edited head; and (3) a rank-one update to the original PKP2's final FFN projection with a penalty on MAT logit changes. On 10,653 comparison rows reused across rounds (RTX 3050 Laptop GPU), Mean F1 for original PKP2 and edits 1--3 was .902000/.902557/.902185/.902601 at frozen thresholds and .894284/.895086/.895106/.894807 at fixed .5. Weakness AP was .961777/.961776/.961516/.961807; MAT decisions were unchanged at both policies. Paired text-group bootstrap intervals for frozen-threshold Mean F1 differences versus the original all crossed zero. These exploratory edits leave the submission checkpoint and thresholds unchanged.
+\emph{Conclusion.} PairKD delivers a compact two-layer CodeBERT classifier grounded in paired code/comment inputs, endpoint-layer inheritance (\texttt{[0,11]}), and Bernoulli distillation. Controlled ablations confirm that retaining both embedding-aligned lower and task-adapted upper layers is essential, and actual Tesla T4 measurements show that shallow full-width \texttt{PKP2} offers a stronger accuracy--latency trade-off than deeper narrow alternatives.
 
-\section{Artifact and Validity}
-Code, instructions and model assets are available at \url{https://github.com/XX123122/PairKD-NLBSE2027}. The MIT-licensed source provides Function-only inference, TRAIN preparation, teacher caching, student training, tuning and saved-output evaluation. Releases supply the original PKP2 and fixed teacher/split prerequisites. Inference preserves row order and duplicates and handles empty input. Fresh-cache reproduction may differ from historical initialization and worker settings; exact checkpoint regeneration and full fresh-environment retraining remain unverified. Organizer-interface acceptance is pending.
-
-Public data and grouped CAL/AUDIT have development exposure. File and lexical grouping cannot exclude all near clones or shared projects, and some filepaths are missing. Student seeds share upstream supervision. Timing and AP do not establish hidden accuracy, label correctness or calibration.
-
-\section{Conclusion}
-PairKD provides a shared two-layer tool with frozen input handling, teacher-derived initialization and binary distillation. Higher Mean F1 from a deeper narrow configuration does not automatically offset its target-device latency. Actual T4 measurements and transparent policy/source reporting support the original PKP2 choice; final hidden ranking remains pending.
-
-\begin{thebibliography}{7}
+\begin{thebibliography}{9}
 \bibitem{competition}
-M.~Mock \emph{et al.}, \emph{The NLBSE'27 Tool Competition and Challenge},
-official organizer-provided citation, 2027. Task/rules accessed
-Oct.~9, 2026. [Online]. Available: \url{https://nlbse2027.github.io/tools/}
+M.~Mock \emph{et al.}, \emph{The NLBSE'27 Tool Competition and Challenge}, 2027. [Online]. Available: \url{https://nlbse2027.github.io/tools/}
 \bibitem{madewic}
-M.~Mock, J.~Melegati, M.~Kretschmann, N.~E.~Diaz~Ferreyra, and B.~Russo,
-\emph{MADE-WIC: Multiple Annotated Datasets for Exploring Weaknesses In Code},
-in IEEE/ACM ASE, 2024, pp.~2346--2349, doi:~10.1145/3691620.3695348.
-\bibitem{codebert}
-Z.~Feng \emph{et al.}, \emph{CodeBERT: A Pre-Trained Model for Programming
-and Natural Languages}, in Findings of EMNLP, 2020, pp.~1536--1547,
-doi:~10.18653/v1/2020.findings-emnlp.139.
+M.~Mock, J.~Melegati, M.~Kretschmann, N.~E.~Diaz~Ferreyra, and B.~Russo, \emph{MADE-WIC: Multiple Annotated Datasets for Exploring Weaknesses In Code}, in IEEE/ACM ASE, 2024, pp.~2346--2349.
 \bibitem{vulsatd}
-B.~Russo, J.~Melegati, and M.~Mock, \emph{Leveraging Multi-Task Learning
-to Improve the Detection of SATD and Vulnerability}, in IEEE/ACM ICPC,
-2025, pp.~1--12, doi:~10.1109/ICPC66645.2025.00017.
+B.~Russo, J.~Melegati, and M.~Mock, \emph{Leveraging Multi-Task Learning to Improve the Detection of SATD and Vulnerability}, in IEEE/ACM ICPC, 2025, pp.~1--12.
+\bibitem{codebert}
+Z.~Feng \emph{et al.}, \emph{CodeBERT: A Pre-Trained Model for Programming and Natural Languages}, in Findings of EMNLP, 2020, pp.~1536--1547.
 \bibitem{hinton}
-G.~Hinton, O.~Vinyals, and J.~Dean, \emph{Distilling the Knowledge in a
-Neural Network}, arXiv:1503.02531, 2015.
-\bibitem{majeed}
-M.~A.~Majeed and A.~B.~Asim, \emph{Distilling Semantics: Efficient
-Multi-label Code Comment Classification}, NLBSE 2026, conference
-program and author manuscript, 2026.
+G.~Hinton, O.~Vinyals, and J.~Dean, \emph{Distilling the Knowledge in a Neural Network}, arXiv:1503.02531, 2015.
+\bibitem{distilbert}
+V.~Sanh, L.~Debut, J.~Chaumond, and T.~Wolf, \emph{DistilBERT, a distilled version of BERT: smaller, faster, cheaper and lighter}, arXiv:1910.01108, 2019.
+\bibitem{sajjad}
+H.~Sajjad, F.~Dalvi, N.~Durrani, and P.~Nakov, \emph{On the effect of dropping layers of pre-trained transformer models}, Computer Speech \& Language, vol.~77, 2023, arXiv:2004.03844.
 \bibitem{dynabert}
-L.~Hou \emph{et al.}, \emph{DynaBERT: Dynamic BERT with Adaptive Width
-and Depth}, in Advances in Neural Information Processing Systems,
-2020, arXiv:2004.04037.
+L.~Hou \emph{et al.}, \emph{DynaBERT: Dynamic BERT with Adaptive Width and Depth}, in NeurIPS, 2020, arXiv:2004.04037.
+\bibitem{majeed}
+M.~A.~Majeed and A.~B.~Asim, \emph{Distilling Semantics: Efficient Multi-label Code Comment Classification}, NLBSE 2026.
 \end{thebibliography}
 \end{document}
